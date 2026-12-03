@@ -3,8 +3,6 @@
 #include "fuente.h"
 
 #define ANILLO 65536
-#define RUTA "/dev/shm/mont-fps-frames.bin"
-#define RUTA_SIS "/dev/shm/mont-fps-sis.bin"
 #define RUTA_OCULTO "/dev/shm/mont-fps-oculto"
 
 #define OW 288
@@ -25,23 +23,30 @@
 typedef struct {
     unsigned int magia;
     unsigned int version;
-    unsigned int pid;
-    unsigned int pad;
-    char comm[16];
-    volatile unsigned long long cuenta;
-    unsigned long long ts[ANILLO];
-} compartido_t;
+    unsigned long long ts;
+    float v[11];
+    unsigned int oculto;
+} sensores_t;
 
 typedef struct {
     unsigned int magia;
-    unsigned int version;
-    unsigned long long ts;
-    float v[11];
-} sensores_t;
+    unsigned int pid;
+    unsigned int vivo;
+    float fps;
+    float low1;
+    float low01;
+    float ms;
+    char comm[16];
+} stats_t;
 
-
-static compartido_t *shm;
-static int shm_intentado;
+static struct {
+    unsigned long long cuenta;
+    unsigned long long ts[ANILLO];
+} rg;
+static char comm_proc[16];
+static int comm_leido;
+static unsigned int st_vivo, st_tiene_low;
+static float st_fps, st_low1, st_low01, st_ms;
 static unsigned char ov[OBYTES] __attribute__((aligned(16)));
 static unsigned int ov_version = 1;
 static unsigned long long ov_ultimo;
@@ -66,39 +71,61 @@ static unsigned long long ahora(void)
     return (unsigned long long)ts[0] * 1000000000ULL + (unsigned long long)ts[1];
 }
 
-static void abrir_shm(void)
+static long pend_fd = -1;
+static int pend_got;
+static unsigned long long pend_t, ult_t;
+static sensores_t buf_s, ult_s;
+
+static void iniciar_consulta(void)
 {
-    if (shm_intentado) return;
-    shm_intentado = 1;
-    long fd = sc(2, (long)RUTA, 02 | 0100, 0644, 0, 0, 0);
+    long fd = sc(41, 1, 0x80801, 0, 0, 0, 0);
     if (fd < 0) return;
-    long tam = (long)sizeof(compartido_t);
-    if (sc(77, fd, tam, 0, 0, 0, 0) < 0) { sc(3, fd, 0, 0, 0, 0, 0); return; }
-    long p = sc(9, 0, tam, 3, 1, fd, 0);
-    sc(3, fd, 0, 0, 0, 0, 0);
-    if (p < 0 && p > -4096) return;
-    compartido_t *s = (compartido_t *)p;
-    s->cuenta = 0;
-    s->magia = 0x3150464du;
-    s->version = 1;
-    s->pid = (unsigned int)sc(39, 0, 0, 0, 0, 0, 0);
-    for (int i = 0; i < 16; i++) s->comm[i] = 0;
-    long cf = sc(2, (long)"/proc/self/comm", 0, 0, 0, 0, 0);
-    if (cf >= 0) {
-        sc(0, cf, (long)s->comm, 15, 0, 0, 0);
-        sc(3, cf, 0, 0, 0, 0, 0);
+    unsigned char dir[16];
+    for (int i = 0; i < 16; i++) dir[i] = 0;
+    dir[0] = 1;
+    const char *nombre = "mont-fps-sis";
+    for (int i = 0; nombre[i]; i++) dir[3 + i] = (unsigned char)nombre[i];
+    if (sc(42, fd, (long)dir, 15, 0, 0, 0) < 0) {
+        sc(3, fd, 0, 0, 0, 0, 0);
+        return;
     }
-    shm = s;
+    stats_t st;
+    st.magia = 0x3150464du;
+    st.pid = (unsigned int)sc(39, 0, 0, 0, 0, 0, 0);
+    st.vivo = st_vivo;
+    st.fps = st_fps;
+    st.low1 = st_tiene_low ? st_low1 : -1.0f;
+    st.low01 = st_tiene_low ? st_low01 : -1.0f;
+    st.ms = st_ms;
+    for (int i = 0; i < 16; i++) st.comm[i] = comm_proc[i];
+    sc(1, fd, (long)&st, sizeof st, 0, 0, 0);
+    pend_fd = fd;
+    pend_got = 0;
+    pend_t = ahora();
 }
 
-static int leer_sensores(sensores_t *s)
+static int consultar_daemon(sensores_t *out)
 {
-    long fd = sc(2, (long)RUTA_SIS, 0, 0, 0, 0, 0);
-    if (fd < 0) return 0;
-    long n = sc(0, fd, (long)s, 60, 0, 0, 0);
-    sc(3, fd, 0, 0, 0, 0, 0);
-    if (n < 60 || s->magia != 0x31534D46u) return 0;
-    return ahora() - s->ts < 2500000000ULL;
+    unsigned long long t = ahora();
+    if (pend_fd >= 0) {
+        while (pend_got < (int)sizeof buf_s) {
+            long n = sc(45, pend_fd, (long)((char *)&buf_s + pend_got), (long)sizeof buf_s - pend_got, 0x40, 0, 0);
+            if (n > 0) { pend_got += (int)n; continue; }
+            if (n != -11) pend_got = -1;
+            break;
+        }
+        if (pend_got >= (int)sizeof buf_s || pend_got < 0 || t - pend_t > 200000000ULL) {
+            if (pend_got >= (int)sizeof buf_s && buf_s.magia == 0x31534D46u) {
+                ult_s = buf_s;
+                ult_t = t;
+            }
+            sc(3, pend_fd, 0, 0, 0, 0, 0);
+            pend_fd = -1;
+        }
+    }
+    if (pend_fd < 0) iniciar_consulta();
+    *out = ult_s;
+    return ult_t && t - ult_t < 3000000000ULL;
 }
 
 static void pixel_texto(int x, int y, const char *t, unsigned char col)
@@ -177,19 +204,15 @@ static void celda_dec(int *x, int y, float v, int ancho, unsigned char col)
     celda(x, y, b, col);
 }
 
-static void redibujar(void)
+static void calcular_stats(unsigned long long t)
 {
     static unsigned int hist[1001];
-    unsigned long long t = ahora();
-    sensores_t s;
-    int hay = leer_sensores(&s);
-
     float fps = 0, low1 = 0, low01 = 0, ms = 0;
     int vivo = 0, tiene_low = 0;
-    unsigned long long cuenta = shm ? __atomic_load_n(&shm->cuenta, __ATOMIC_ACQUIRE) : 0;
+    unsigned long long cuenta = rg.cuenta;
     if (cuenta >= 2) {
         unsigned long long n = cuenta < ANILLO ? cuenta : ANILLO;
-        unsigned long long ult = shm->ts[(cuenta - 1) % ANILLO];
+        unsigned long long ult = rg.ts[(cuenta - 1) % ANILLO];
         vivo = t - ult < 2000000000ULL;
         for (int i = 0; i <= 1000; i++) hist[i] = 0;
         unsigned int tot = 0;
@@ -199,8 +222,8 @@ static void redibujar(void)
         graf_n = 0;
         float tmp[GW];
         for (unsigned long long i = 0; i + 1 < n; i++) {
-            unsigned long long a = shm->ts[(cuenta - 1 - i) % ANILLO];
-            unsigned long long b = shm->ts[(cuenta - 2 - i) % ANILLO];
+            unsigned long long a = rg.ts[(cuenta - 1 - i) % ANILLO];
+            unsigned long long b = rg.ts[(cuenta - 2 - i) % ANILLO];
             if (t - a > 30000000000ULL) break;
             if (a < b) break;
             float dt = (float)(a - b) / 1e6f;
@@ -236,6 +259,19 @@ static void redibujar(void)
             tiene_low = 1;
         }
     }
+    st_vivo = (unsigned int)vivo;
+    st_tiene_low = (unsigned int)tiene_low;
+    st_fps = fps;
+    st_low1 = low1;
+    st_low01 = low01;
+    st_ms = ms;
+}
+
+static void pintar(const sensores_t *sp, int hay, unsigned long long t)
+{
+    sensores_t s = *sp;
+    float fps = st_fps, low1 = st_low1, low01 = st_low01, ms = st_ms;
+    int vivo = (int)st_vivo, tiene_low = (int)st_tiene_low;
 
     for (int i = 0; i < OBYTES; i++) ov[i] = 1;
 
@@ -309,22 +345,30 @@ static void redibujar(void)
     ov_ultimo = t;
 }
 
+
 static void marcar_frame(void)
 {
-    if (!shm) return;
-    unsigned long long c = shm->cuenta;
-    shm->ts[c % ANILLO] = ahora();
-    __atomic_store_n(&shm->cuenta, c + 1, __ATOMIC_RELEASE);
+    if (!comm_leido) {
+        comm_leido = 1;
+        long cf = sc(2, (long)"/proc/self/comm", 0, 0, 0, 0, 0);
+        if (cf >= 0) {
+            sc(0, cf, (long)comm_proc, 15, 0, 0, 0);
+            sc(3, cf, 0, 0, 0, 0, 0);
+        }
+    }
+    unsigned long long c = rg.cuenta;
+    rg.ts[c % ANILLO] = ahora();
+    rg.cuenta = c + 1;
 }
 
 static void refrescar(void)
 {
     unsigned long long t = ahora();
     if (t - ov_ultimo <= REFRESCO_NS) return;
-    oculto = sc(21, (long)RUTA_OCULTO, 0, 0, 0, 0, 0) == 0;
-    if (oculto) {
-        ov_ultimo = t;
-        return;
-    }
-    redibujar();
+    ov_ultimo = t;
+    calcular_stats(t);
+    sensores_t s;
+    int hay = consultar_daemon(&s);
+    oculto = sc(21, (long)RUTA_OCULTO, 0, 0, 0, 0, 0) == 0 || (hay && s.oculto);
+    if (!oculto) pintar(&s, hay, t);
 }

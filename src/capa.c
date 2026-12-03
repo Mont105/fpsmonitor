@@ -674,7 +674,6 @@ static VKAPI_ATTR VkResult VKAPI_CALL hk_crear_dev(VkPhysicalDevice pd, const Vk
 #define CARGAR(n) d->f.n = (PFN_vk##n)gdpa(*out, "vk" #n);
     LISTA(CARGAR)
 #undef CARGAR
-    abrir_shm();
     return r;
 }
 

@@ -8,7 +8,9 @@ Overlay de FPS y sensores que se dibuja dentro del propio juego, en Vulkan y en 
 
 ## Cómo funciona
 
-Una capa de Vulkan y un gancho de OpenGL cuentan cada presentación de fotograma y dibujan el panel justo antes de enviarla a pantalla. Los sensores los lee `datos.py` cada medio segundo desde `/sys` y `/proc` y los deja en `/dev/shm`. El panel solo lee ese archivo, así que el juego nunca espera por una lectura lenta de hardware. Nada se escribe a disco mientras juegas.
+Una capa de Vulkan y un gancho de OpenGL cuentan cada presentación de fotograma y dibujan el panel justo antes de enviarla a pantalla. Los sensores los lee `datos.py` cada medio segundo desde `/sys` y `/proc`, y la capa se los pide por un socket de Unix abstracto, sin bloquear nunca al juego: la consulta se envía en un fotograma y la respuesta se recoge en uno posterior. Por el mismo canal la capa le entrega a `datos.py` los FPS medidos, que es lo que leen la interfaz web y `monitor.py`.
+
+Como el canal no usa archivos, funciona igual dentro de Flatpak (Heroic, por ejemplo) y de los contenedores de pressure-vessel, que tienen un `/dev/shm` privado. Nada se escribe a disco mientras juegas.
 
 El monitor ocupa unos 22 MB, de los cuales unos 6 viven dentro del juego y unos 16 en el proceso de `datos.py`.
 
@@ -77,7 +79,7 @@ mont-fps-gui
 
 ## Compatibilidad
 
-Las pruebas corren en máquinas virtuales QEMU con KVM, con render por software (Mesa llvmpipe y lavapipe) sobre Xvfb. Cada distro se probó con las librerías compiladas dentro de ella y con las compiladas en Arch, y las dos cargaron.
+Las pruebas corren en máquinas virtuales QEMU con KVM, con render por software (Mesa llvmpipe y lavapipe) sobre Xvfb. Cada distro se probó con las librerías compiladas dentro de ella y con las compiladas en Arch, y las dos cargaron. El canal con `datos.py` se probó además dentro de un contenedor `bwrap` con `/dev/shm` privado: los sensores aparecieron en el panel y ocultarlo desde fuera funcionó.
 
 | Distro | glibc | Mesa | OpenGL compat | OpenGL core | Vulkan |
 |---|---|---|---|---|---|

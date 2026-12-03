@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 import glob
-import math
-import mmap
 import os
 import struct
 import sys
@@ -9,11 +7,8 @@ import time
 
 import psutil
 
-RUTA_FRAMES = "/dev/shm/mont-fps-frames.bin"
-ANILLO = 65536
-OFF_CUENTA = 32
-OFF_TS = 40
-VENTANA_LOW = 30.0
+RUTA_FPS = "/dev/shm/mont-fps-fps.bin"
+FMT_FPS = "<IIIffff16sQ"
 MAGIA = 0x3150464D
 
 
@@ -41,59 +36,22 @@ def hwmon_por_nombre(nombre):
 
 
 class Frames:
-    def __init__(self):
-        self.mm = None
-        self.inodo = None
-
-    def _abrir(self):
-        try:
-            st = os.stat(RUTA_FRAMES)
-        except OSError:
-            self.mm = None
-            return
-        if self.mm is not None and self.inodo == (st.st_ino, st.st_mtime_ns // 10**12):
-            return
-        try:
-            f = open(RUTA_FRAMES, "rb")
-            self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-            f.close()
-            self.inodo = (st.st_ino, st.st_mtime_ns // 10**12)
-        except (OSError, ValueError):
-            self.mm = None
-
     def medir(self):
-        self._abrir()
-        if self.mm is None or len(self.mm) < OFF_TS + 8 * ANILLO:
+        try:
+            with open(RUTA_FPS, "rb") as f:
+                d = f.read()
+        except OSError:
             return None
-        if struct.unpack_from("<I", self.mm, 0)[0] != MAGIA:
+        if len(d) < struct.calcsize(FMT_FPS):
             return None
-        comm = self.mm[16:32].split(b"\0")[0].decode(errors="replace").strip()
-        cuenta = struct.unpack_from("<Q", self.mm, OFF_CUENTA)[0]
-        if cuenta < 2:
+        magia, pid, vivo, fps, low1, low01, ms, comm, ts = struct.unpack(FMT_FPS, d[:struct.calcsize(FMT_FPS)])
+        if magia != MAGIA:
             return None
-        n = min(cuenta, ANILLO)
-        ts = struct.unpack_from("<%dQ" % ANILLO, self.mm, OFF_TS)
-        orden = [ts[(cuenta - n + i) % ANILLO] for i in range(n)]
-        ahora = time.monotonic_ns()
-        if ahora - orden[-1] > 2_000_000_000:
-            return {"vivo": False, "proceso": comm}
-        ult1 = [t for t in orden if ahora - t <= 1_000_000_000]
-        if len(ult1) >= 2:
-            fps = (len(ult1) - 1) / ((ult1[-1] - ult1[0]) / 1e9)
-        else:
-            fps = 0.0
-        ventana = [t for t in orden if ahora - t <= VENTANA_LOW * 1e9]
-        dts = [(ventana[i + 1] - ventana[i]) / 1e6 for i in range(len(ventana) - 1)]
-        low1 = None
-        low01 = None
-        if len(dts) >= 20:
-            dts.sort(reverse=True)
-            k = max(1, math.ceil(len(dts) * 0.01))
-            low1 = 1000.0 / (sum(dts[:k]) / k)
-            k2 = max(1, math.ceil(len(dts) * 0.001))
-            low01 = 1000.0 / (sum(dts[:k2]) / k2)
-        ms = (ult1[-1] - ult1[-2]) / 1e6 if len(ult1) >= 2 else 0.0
-        return {"vivo": True, "proceso": comm, "fps": fps, "low1": low1, "low01": low01, "ms": ms}
+        proceso = comm.split(b"\0")[0].decode(errors="replace").strip()
+        if not vivo or time.monotonic_ns() - ts > 2_500_000_000:
+            return {"vivo": False, "proceso": proceso}
+        return {"vivo": True, "proceso": proceso, "fps": fps,
+                "low1": None if low1 < 0 else low1, "low01": None if low01 < 0 else low01, "ms": ms}
 
 
 class Sistema:

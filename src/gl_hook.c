@@ -396,7 +396,6 @@ static void dibujar_gl(void *ctx, int ancho, int alto)
 
 static void tic(void)
 {
-    abrir_shm();
     marcar_frame();
     refrescar();
 }

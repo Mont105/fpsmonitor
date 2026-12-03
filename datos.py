@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import re
 import socket
 import struct
 import threading
@@ -16,7 +17,58 @@ CAMPOS = ("cpu_uso", "cpu_temp", "cpu_mhz_prom", "gpu_uso", "gpu_temp", "gpu_scl
           "vram_usada", "vram_total", "ram_usada", "ram_total")
 FMT_STATS = "<IIIffff16s"
 
-estado = {"paquete": b"", "oculto": 0}
+estado = {"datos": None, "oculto": 0}
+CACHE = {}
+RUTA_JUEGOS = os.path.expanduser("~/.config/mont-fps/juegos.txt")
+PATRON_JUEGO = re.compile(r"steam|heroic|lutris|wine|proton|gamescope|bottles|umu-run|pressure-vessel|\.exe", re.I)
+NO_JUEGO = {"chromium", "chrome", "firefox", "quickshell", "dms", "Hyprland", "Xwayland", "mpv", "code", "electron"}
+
+
+def leer_proc(pid, nombre):
+    try:
+        with open("/proc/%d/%s" % (pid, nombre), "rb") as f:
+            return f.read(4096).replace(b"\0", b" ").decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def es_juego(pid):
+    ahora = time.monotonic()
+    previo = CACHE.get(pid)
+    if previo and ahora - previo[0] < 10:
+        return previo[1]
+    resultado = False
+    comm = leer_proc(pid, "comm").strip()
+    explicitos = set()
+    try:
+        with open(RUTA_JUEGOS) as f:
+            explicitos = {l.strip() for l in f if l.strip() and not l.startswith("#")}
+    except OSError:
+        pass
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            forzado = b"MONT_FPS=1\0" in f.read(1 << 20) + b"\0"
+    except OSError:
+        forzado = False
+    if comm in explicitos or forzado:
+        resultado = True
+    elif comm not in NO_JUEGO:
+        actual = pid
+        for _ in range(14):
+            if PATRON_JUEGO.search(leer_proc(actual, "cmdline")):
+                resultado = True
+                break
+            estat = leer_proc(actual, "stat")
+            try:
+                actual = int(estat.rsplit(")", 1)[1].split()[1])
+            except (IndexError, ValueError):
+                break
+            if actual <= 1:
+                break
+    if len(CACHE) > 256:
+        CACHE.clear()
+    CACHE[pid] = (ahora, resultado)
+    return resultado
 
 
 def empaquetar(d, oculto):
@@ -44,9 +96,13 @@ def atender(conn):
             if not trozo:
                 break
             datos += trozo
-        if len(datos) == n:
+        cred = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        pid = struct.unpack("3i", cred)[0]
+        juego = es_juego(pid)
+        if len(datos) == n and juego:
             guardar_fps(datos)
-        conn.sendall(estado["paquete"])
+        oculto = 1 if estado["oculto"] or not juego else 0
+        conn.sendall(empaquetar(estado["datos"], oculto))
     except OSError:
         pass
     finally:
@@ -65,11 +121,11 @@ def servidor():
 def main():
     sis = monitor.Sistema()
     time.sleep(0.5)
-    estado["paquete"] = empaquetar(sis.leer(), 0)
+    estado["datos"] = sis.leer()
     threading.Thread(target=servidor, daemon=True).start()
     while True:
-        oculto = 1 if os.path.exists(RUTA_OCULTO) else 0
-        estado["paquete"] = empaquetar(sis.leer(), oculto)
+        estado["oculto"] = 1 if os.path.exists(RUTA_OCULTO) else 0
+        estado["datos"] = sis.leer()
         time.sleep(0.5)
 
 

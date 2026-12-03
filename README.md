@@ -8,17 +8,22 @@ Overlay de FPS y sensores que se dibuja dentro del propio juego, en Vulkan y en 
 
 ## Cómo funciona
 
-Una capa de Vulkan y un gancho de OpenGL cuentan cada presentación de fotograma y dibujan el panel justo antes de enviarla a pantalla. Los sensores los lee `datos.py` cada medio segundo desde `/sys` y `/proc`, y la capa se los pide por un socket de Unix abstracto, sin bloquear nunca al juego: la consulta se envía en un fotograma y la respuesta se recoge en uno posterior. Por el mismo canal la capa le entrega a `datos.py` los FPS medidos, que es lo que leen la interfaz web y `monitor.py`.
+La capa de Vulkan se carga siempre, en cualquier juego, y no necesita variable de entorno. Mientras `datos.py` no corre, no dibuja nada. Cuando lo enciendes, el panel aparece en los juegos que ya estaban abiertos, sin reiniciarlos.
 
-Como el canal no usa archivos, funciona igual dentro de Flatpak (Heroic, por ejemplo) y de los contenedores de pressure-vessel, que tienen un `/dev/shm` privado. Nada se escribe a disco mientras juegas.
+Cada 250 ms la capa le pide los sensores a `datos.py` por un socket de Unix abstracto, sin bloquear el juego: la consulta sale en un fotograma y la respuesta se recoge en uno posterior. En la misma conexión le entrega los FPS medidos. `datos.py` decide si el proceso es un juego (por la variable `MONT_FPS=1`, por sus procesos padre, como Steam, Heroic, Wine o Proton, o por la lista `~/.config/mont-fps/juegos.txt`). Si no lo es, le responde que no dibuje, así que el navegador o el escritorio no muestran el panel.
 
-El monitor ocupa unos 22 MB, de los cuales unos 6 viven dentro del juego y unos 16 en el proceso de `datos.py`.
+El canal no usa archivos, por lo que funciona dentro de Flatpak y de pressure-vessel, que tienen un `/dev/shm` privado.
+
+El gancho de OpenGL sí necesita `LD_PRELOAD` (lo pone `mont-fps`), así que un juego de OpenGL abierto sin él no se puede enganchar después. Tampoco una capa de Vulkan se puede agregar a un juego que ya creó su instancia: ese caso exige reiniciar el juego una vez con la capa instalada.
+
+El panel dentro del juego ocupa unos 6 MB. `datos.py` usa unos 17 MB.
 
 ## Requisitos
 
 - Linux x86-64 con glibc. Las librerías solo usan símbolos de hasta la versión 2.4.
 - `gcc` y las cabeceras de Vulkan (`libvulkan-dev` en Debian y Ubuntu, `vulkan-headers` en Arch).
 - Python 3 con `psutil`.
+- Opcional, para la ventana: GTK 4 con sus cabeceras (`libgtk-4-dev` en Debian y Ubuntu, `gtk4` en Arch).
 - Para temperaturas y consumo hace falta una GPU AMD (hwmon `amdgpu`) y una CPU AMD (`k10temp`). Con otro hardware esos campos salen como `--` y los FPS funcionan igual.
 - OpenGL 3.3 o superior, u OpenGL ES 3.0 o superior. En contextos más viejos el juego corre normal y el panel no se dibuja.
 
@@ -34,7 +39,7 @@ cd fpsmonitor
 
 ## Uso
 
-En Steam, en las opciones de lanzamiento del juego:
+Con la capa instalada no hace falta lanzador. Para OpenGL, en Steam, en las opciones de lanzamiento del juego:
 
 ```
 mont-fps %command%
@@ -46,7 +51,7 @@ Desde una terminal:
 mont-fps ./mi-juego
 ```
 
-El lanzador activa la capa de Vulkan con `MONT_FPS=1`, precarga el gancho de OpenGL y arranca `datos.py` si no está corriendo.
+El lanzador marca el proceso como juego con `MONT_FPS=1`, precarga el gancho de OpenGL y arranca `datos.py` si no está corriendo.
 
 ## Ocultar el panel
 
@@ -64,16 +69,9 @@ bindsym $mod+F10 exec mont-fps-ocultar
 
 En GNOME o KDE basta con crear un atajo personalizado que ejecute el mismo comando. El cambio tarda hasta 250 ms en notarse.
 
-## Interfaz web opcional
+## Ventana de monitoreo
 
-`servidor.py` publica los mismos datos en `http://127.0.0.1:8765` y `gui/` es un panel en React y TypeScript con gráficos por métrica. Es una ventana normal, no se superpone a un juego a pantalla completa.
-
-```
-cd gui && npm install && npm run build && cd ..
-mont-fps-gui
-```
-
-`mont-fps-gui` abre la interfaz con Chromium en modo aplicación. Puedes cambiar el navegador con la variable `NAVEGADOR`.
+`mont-fps-gui` abre una ventana nativa en GTK 4 con gráficos de FPS, CPU, GPU, VRAM y RAM, y arranca `datos.py` si hace falta. Dibuja con cairo, consulta una vez por segundo y se pausa al minimizar. Usa unos 65 MB, frente a los cientos de un navegador.
 
 `monitor.py` incluye además un overlay de escritorio con PyQt6 (`python3 monitor.py`) y un modo de texto (`python3 monitor.py --texto`).
 

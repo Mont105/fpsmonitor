@@ -369,6 +369,6 @@ static void refrescar(void)
     calcular_stats(t);
     sensores_t s;
     int hay = consultar_daemon(&s);
-    oculto = sc(21, (long)RUTA_OCULTO, 0, 0, 0, 0, 0) == 0 || (hay && s.oculto);
+    oculto = !hay || s.oculto || sc(21, (long)RUTA_OCULTO, 0, 0, 0, 0, 0) == 0;
     if (!oculto) pintar(&s, hay, t);
 }

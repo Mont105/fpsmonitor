@@ -1,0 +1,3 @@
+#!/bin/bash
+F=/dev/shm/mont-fps-oculto
+if [ -e "$F" ]; then rm -f "$F"; else : > "$F"; fi

@@ -1,0 +1,6 @@
+#!/bin/bash
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+export MONT_FPS=1
+export LD_PRELOAD="$DIR/libmontfps_gl.so${LD_PRELOAD:+:$LD_PRELOAD}"
+pgrep -f "$DIR/datos.py" >/dev/null || (setsid python3 "$DIR/datos.py" >/dev/null 2>&1 &)
+exec "$@"

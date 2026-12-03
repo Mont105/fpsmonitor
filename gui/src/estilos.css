@@ -1,0 +1,76 @@
+:root {
+  color-scheme: dark;
+  font-family: "JetBrainsMono Nerd Font", ui-monospace, monospace;
+}
+body {
+  margin: 0;
+  background: #0b0b10;
+  color: #e8e8e8;
+}
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px;
+}
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+  margin: 0 0 16px;
+}
+.estado,
+.proceso {
+  font-size: 12px;
+  font-weight: normal;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #2a1a1a;
+  color: #ff5555;
+}
+.estado.ok {
+  background: #14261a;
+  color: #8be9a0;
+}
+.proceso {
+  background: #1a1a2a;
+  color: #aab;
+}
+.rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+.tarjeta {
+  background: #14141c;
+  border: 1px solid #22222e;
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tarjeta header {
+  font-size: 12px;
+  color: #888;
+  letter-spacing: 0.08em;
+}
+.valor {
+  font-size: 34px;
+  font-weight: bold;
+}
+.valor small {
+  font-size: 14px;
+  font-weight: normal;
+  color: #aaa;
+}
+.grafico {
+  height: 70px;
+}
+.tarjeta footer {
+  font-size: 12px;
+  color: #bbb;
+}
+.vacio {
+  color: #888;
+}

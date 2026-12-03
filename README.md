@@ -85,7 +85,10 @@ Las pruebas corren en máquinas virtuales QEMU con KVM, con render por software 
 | Ubuntu 24.04 | 2.39 | 25.2.8 | sí | sí | sí |
 | Ubuntu 20.04 | 2.31 | 21.2.6 | no, el contexto es 3.1 | sí | sí |
 
-En Arch (glibc 2.44, RX 570) funciona con vkcube y con WorldBox, un juego de Unity que usa OpenGL.
+En Arch (glibc 2.44, RX 570) funciona con vkcube, con WorldBox (Unity, OpenGL) y con GTA V en Heroic, dentro de Flatpak, con Proton, DXVK y Vulkan:
+
+![GTA V con fpsmonitor, de noche sobre la ciudad](docs/gta5-1.png)
+![GTA V con fpsmonitor, en la calle](docs/gta5-2.png)
 
 Sin probar: EGL y OpenGL ES, juegos de 32 bits (necesitarían compilar las librerías para i386), musl y Wayland nativo. Algunos anticheats bloquean `LD_PRELOAD`, así que en juegos en línea con anticheat puede no cargar.
 
